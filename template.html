@@ -27,7 +27,8 @@ document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia(
     <label class="seg"><input type="radio" name="city" value="Arlington" class="sr-only">Arlington</label>
     <label class="seg"><input type="radio" name="city" value="Alexandria" class="sr-only">Alexandria</label>
   </div>
-  <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <label class="label">Price per sq ft, at most<input id="pmax" type="number" min="0" step="25" placeholder="any" class="field"></label>
     <label class="label">Living sq ft, at least<input id="smin" type="number" min="0" step="100" placeholder="any" class="field"></label>
     <label class="label">Neighborhood<select id="hood" class="field"></select></label>
     <label class="label">Zip code<select id="zip" class="field"></select></label>
@@ -36,7 +37,7 @@ document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia(
     <label class="label">Max price<input id="cap" type="number" step="50000" value="__CAP__" class="field"></label>
     <label class="label">Days on market, at least<input id="dmin" type="number" min="0" placeholder="any" class="field"></label>
     <label class="label">Days on market, at most<input id="dmax" type="number" min="0" placeholder="any" class="field"></label>
-    <label class="label">Sort by<select id="sort" class="field"><option value="score">Highest score</option><option value="new">Newest listing</option><option value="old">Longest listed</option><option value="price">Lowest price</option><option value="below">Furthest below comps</option></select></label>
+    <label class="label">Sort by<select id="sort" class="field"><option value="score">Highest score</option><option value="new">Newest listing</option><option value="old">Longest listed</option><option value="price">Lowest price</option><option value="ppsf">Lowest price per sq ft</option><option value="below">Furthest below comps</option></select></label>
   </div>
   <div class="mb-3 flex flex-wrap gap-2">
     <label class="chip"><input id="sale" type="checkbox" class="sr-only" checked>For sale</label>
@@ -68,6 +69,8 @@ try{T=JSON.parse(localStorage.dealTrack||"{}")}catch(e){}
 const $=id=>document.getElementById(id), key=x=>x.city+"|"+x.address;
 const save=()=>{try{localStorage.dealTrack=JSON.stringify(T)}catch(e){}};
 const money=v=>v?"$"+Math.round(v).toLocaleString():"";
+// asking price per living square foot; a bare lot has none
+const ppsf=x=>x.sale?.price&&x.sale.sqft&&x.type!="Vacant lot"?x.sale.price/x.sale.sqft:null;
 const flags=x=>[...x.flags,...(T[key(x)]?.vacant?["Looks vacant"]:[])];
 function el(tag,cls,text,parent){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e}
 function link(text,href,parent){const a=el("a","text-indigo-600 underline underline-offset-2 dark:text-indigo-400",text,parent);a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a}
@@ -113,7 +116,8 @@ function card(x){
   const body=el("div","min-w-0 flex-1",null,head);
   const top=el("div","flex flex-wrap items-baseline justify-between gap-x-3",null,body);
   el("span","font-semibold",x.address,top);
-  el("span","font-semibold",x.sale?money(x.sale.price):"Not listed",top);
+  const cost=el("span","text-right font-semibold",x.sale?money(x.sale.price):"Not listed",top);
+  if(ppsf(x))el("span","ml-2 text-sm font-medium text-slate-500 dark:text-slate-400",money(ppsf(x))+"/sq ft",cost);
   el("div","text-sm text-slate-600 dark:text-slate-300",[x.hood,x.city+" "+x.zip].filter(Boolean).join(" · "),body);
   el("div","text-sm text-slate-500 dark:text-slate-400",[x.type,x.sale?.sqft?x.sale.sqft.toLocaleString()+" living sq ft":"",x.lot_sf?x.lot_sf.toLocaleString()+" lot sq ft":"",x.sale&&x.sale.days!=null?x.sale.days+" days on market":"",x.sale&&x.sale.kind!="Standard"?x.sale.kind:""].filter(Boolean).join(" · "),body);
   if(x.sale)el("div","mt-1 text-sm font-medium text-indigo-700 dark:text-indigo-300",x.comps?.length?x.comps.length+(x.comps.length==1?" nearby sale":" nearby sales")+(x.comp_median?" · median "+money(x.comp_median):"")+" · tap to see":"No nearby sales found",body);
@@ -143,12 +147,13 @@ function draw(){
     &&(!cap||price==null||price<=cap)
     &&(lo===""||(days!=null&&days>=+lo))&&(hi===""||(days!=null&&days<=+hi))
     &&(!$("smin").value||(x.sale?.sqft??0)>=+$("smin").value)
+    &&(!$("pmax").value||(ppsf(x)!=null&&ppsf(x)<=+$("pmax").value))
     &&want.every(f=>flags(x).includes(f))
     &&(!$("clean").checked||!x.warn.length)
     &&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<8*864e5))
     &&(!q||(x.address+" "+x.hood+" "+x.zip+" "+x.why.join(" ")).toUpperCase().includes(q))
     &&(!$("st").value||(T[key(x)]?.status||"New")==$("st").value)});
-  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(a.sale?.days??1e9)-(b.sale?.days??1e9),old:(a,b)=>(b.sale?.days??-1)-(a.sale?.days??-1),below:(a,b)=>(b.below??-1)-(a.below??-1),price:(a,b)=>(a.sale?.price??a.assessed_total??1e12)-(b.sale?.price??b.assessed_total??1e12)};
+  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(a.sale?.days??1e9)-(b.sale?.days??1e9),old:(a,b)=>(b.sale?.days??-1)-(a.sale?.days??-1),below:(a,b)=>(b.below??-1)-(a.below??-1),ppsf:(a,b)=>(ppsf(a)??1e12)-(ppsf(b)??1e12),price:(a,b)=>(a.sale?.price??a.assessed_total??1e12)-(b.sale?.price??b.assessed_total??1e12)};
   rows.sort(by[$("sort").value]);
   $("list").replaceChildren(...rows.slice(0,shown).map(card));
   $("n").textContent=rows.length?rows.length.toLocaleString()+" properties":"Nothing matches. Try removing a filter.";
@@ -159,7 +164,7 @@ function start(){
   STAT.forEach(t=>el("option",null,t,$("st")));
   $("app").hidden=false;options();
   document.querySelectorAll("[name=city]").forEach(c=>c.onchange=()=>{options();shown=PAGE;draw()});
-  ["cap","dmin","dmax","sort","sale","clean","new","q","hood","zip","smin","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
+  ["cap","dmin","dmax","sort","sale","clean","new","q","hood","zip","smin","pmax","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
   document.querySelectorAll(".flag").forEach(c=>c.onchange=()=>{shown=PAGE;draw()});
   $("more").onclick=()=>{shown+=PAGE;draw()};
   $("sale").checked=D.some(x=>x.sale);
