@@ -27,6 +27,17 @@ def arlington(properties, sales, kinds):
                             p["neighborhoodNbr"], p["propertyYearBuilt"], s["saleDate"], s["saleAmt"]))
     return out
 
+def add_living_area(pool, key):
+    """County sales have no living area: take it from the RentCast record for the same address."""
+    if not os.path.exists("arl_sold.json"):
+        return pool
+    area = {key(r["addressLine1"]): r["squareFootage"] for r in json.load(open("arl_sold.json"))
+            if r["squareFootage"] and not r["addressLine2"]}
+    for s in pool:
+        s["sqft"] = area.get(key(s["address"]))
+    print("Arlington comp sales with living area:", sum(bool(s["sqft"]) for s in pool), "of", len(pool))
+    return pool
+
 def alexandria():
     if not os.path.exists("sold.json"):
         return []

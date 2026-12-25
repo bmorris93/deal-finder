@@ -194,7 +194,8 @@ for x in leads:
                 x["score"] += 1
     x["top"] = x["score"] >= 3 or bool(set(x["flags"]) - {"Owner elsewhere"})
 import comps
-pools = {"Arlington": comps.arlington(load("Property"), load("SalesHistory"), houses), "Alexandria": comps.alexandria()}
+pools = {"Arlington": comps.add_living_area(comps.arlington(load("Property"), load("SalesHistory"), houses), house_key),
+         "Alexandria": comps.alexandria()}
 comps.apply(leads, pools, miles)
 for x in leads:
     for k in ("lat", "lon", "area"):

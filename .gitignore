@@ -6,6 +6,7 @@ leads.json
 app.html
 listings.json
 sold.json
+arl_sold.json
 __pycache__/
 *.zip
 wholesaler_prospects.csv

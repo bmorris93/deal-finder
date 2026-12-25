@@ -25,7 +25,8 @@ Alexandria has no assessments or sales history, so it scores lower than Arlingto
 ## Comparable sales
 Up to six sales from the last year, of the same kind of home: same street, then same subdivision, then within 1/4 and 1/2 mile.
 Arlington's come from county records, Alexandria's from RentCast. "Below comps" means the asking price is under their median
-(at least three sales). It does not adjust for size or condition. Comps are shown for listed, estate and unpaid-tax homes.
+(at least three sales). It does not adjust for size or condition. Price per square foot is shown where living area is known;
+for Arlington that comes from RentCast sale records, refreshed monthly. Comps are shown for listed, estate and unpaid-tax homes.
 
 ## Design
 `template.html` uses Tailwind. `styles.css` is the compiled output; after changing classes, rebuild it:

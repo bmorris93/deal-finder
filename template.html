@@ -84,11 +84,14 @@ function details(x,box){
   [["Type",x.type],["Built",x.year_built],["Living sq ft",x.sale?.sqft?.toLocaleString()],["Lot sq ft",x.lot_sf?.toLocaleString()],["County assessment",money(x.assessed_total)],["Building only",money(x.assessed_building)],["Last priced sale",x.last_sale],["Owner",x.owner],["Owner mail",x.mailing],["Listing agent",x.sale?.agent],["MLS",x.sale?.mls]].forEach(([k,v])=>{
     if(!v)return;const d=el("div",null,null,facts);el("dt","text-xs text-slate-500",k,d);el("dd","break-words",v,d)});
   if(x.comps?.length){
-    el("h3","mt-4 text-sm font-semibold","Recent sales nearby"+(x.comp_median?" · median "+money(x.comp_median):""),box);
+    const per=x.comps.filter(c=>c.sqft&&x.type!="Vacant lot").map(c=>c.price/c.sqft).sort((a,b)=>a-b);
+    const mid=per.length?(per[(per.length-1)>>1]+per[per.length>>1])/2:null;
+    el("h3","mt-4 text-sm font-semibold",["Recent sales nearby",x.comp_median?"median "+money(x.comp_median):"",mid?"median "+money(mid)+"/sq ft ("+per.length+" with size)":""].filter(Boolean).join(" · "),box);
+    if(mid&&ppsf(x))el("p","text-sm text-slate-500 dark:text-slate-400","This home is asking "+money(ppsf(x))+"/sq ft",box);
     const list=el("ul","mt-1 divide-y divide-slate-200 text-sm dark:divide-slate-800",null,box);
     x.comps.forEach(c=>{const row=el("li","flex flex-wrap items-baseline justify-between gap-x-3 py-1.5",null,list);
       const left=el("div",null,null,row);el("span","font-medium",c.address,left);el("span","ml-2 text-xs text-slate-500",[c.where,c.miles+" mi",c.sqft?c.sqft.toLocaleString()+" sq ft":"",c.built?"built "+c.built:""].filter(Boolean).join(" · "),left);
-      el("div",null,money(c.price)+" · "+c.date,row)});
+      el("div",null,money(c.price)+(c.sqft?" · "+money(c.price/c.sqft)+"/sq ft":"")+" · "+c.date,row)});
   }else if(x.sale||x.flags.includes("Estate"))el("p","mt-4 text-sm text-slate-500","No comparable sales within half a mile in the last year.",box);
   const where=encodeURIComponent(x.address+", "+x.city+", VA"), links=el("div","mt-3 flex gap-4 text-sm",null,box);
   link("Map","https://www.google.com/maps/search/?api=1&query="+where,links);

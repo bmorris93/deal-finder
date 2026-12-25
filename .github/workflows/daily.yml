@@ -40,6 +40,17 @@ jobs:
         run: python listings.py
         env:
           RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
+      - id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: sales
+        uses: actions/cache@v4
+        with:
+          path: arl_sold.json
+          key: rentcast-sales-${{ steps.month.outputs.month }}-${{ hashFiles('sales.py') }}
+      - if: steps.sales.outputs.cache-hit != 'true'
+        run: python sales.py
+        env:
+          RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
       - run: python score.py
       - run: python build_site.py
         env:
