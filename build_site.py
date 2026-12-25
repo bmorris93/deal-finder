@@ -1,6 +1,7 @@
 """Build the password-protected website in site/. Needs SITE_PASSWORD; SITE_URL is optional."""
 import base64, datetime, gzip, json, os, sys, urllib.error, urllib.request
 from cryptography.hazmat.primitives import hashes
+from page import render
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
@@ -39,8 +40,6 @@ e = lambda v: base64.b64encode(v).decode()
 os.makedirs("site", exist_ok=True)
 with open("site/data.json", "w") as f:
     json.dump({"salt": e(salt), "iv": e(iv), "iterations": ITERATIONS, "data": e(data)}, f)
-cap = "1000000"
-page = open("template.html").read().replace("__DATA__", "null").replace("__DATE__", today).replace("__CAP__", cap)
 with open("site/index.html", "w") as f:
-    f.write(page.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\">"))
+    f.write(render("null", today, 1_000_000))
 print("site built:", len(leads), "leads,", sum(x["first_seen"] == today for x in leads), "new today")

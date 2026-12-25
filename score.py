@@ -26,17 +26,15 @@ leads = []
 # Unpaid taxes: rows in delinquent.csv, matched by account (Arlington: RPC code) or else by address
 delinquent = list(csv.DictReader(open("delinquent.csv")))
 
-def add(city, addr, kind, lat, lon, score, why, account, estate, absentee, **extra):
+def add(city, addr, kind, lat, lon, why, warn, account, estate, absentee, **extra):
     hit = next((d for d in delinquent if d["city"] == city and (
         d["account"] == account if d["account"] else street_key(d["address"]) == street_key(addr))), None)
     flags = [name for name, on in (("Estate", estate), ("Owner elsewhere", absentee),
                                    ("Vacant lot", kind == "Vacant lot"), ("Unpaid taxes", hit)) if on]
     if hit:
-        score += 25
-        why = f"{why}; Unpaid taxes as of {hit['as_of']}".lstrip("; ")
-    extra["flags"] = flags
-    leads.append(dict(city=city, address=addr, type=kind, score=score, why=why,
-                      miles_from_719=round(miles((lat, lon), OLD_TOWN), 2) if lat else None, **extra))
+        why = why + [f"Unpaid taxes as of {hit['as_of']}"]
+    # one point for every signal; warnings are shown but never change the score
+    leads.append(dict(city=city, address=addr, type=kind, score=len(why), why=why, warn=warn, flags=flags, **extra))
 
 # ---------- Arlington: assessments, sales, permits ----------
 assess = collections.defaultdict(list)
@@ -66,35 +64,38 @@ for p in load("Property"):
     total = building + land
     if total <= 0 or not p["propertyStreetNbr"]:
         continue
-    score, why = 0, []
-    share = land / total
-    if share >= .85: score += 30; why.append(f"Land is {share:.0%} of value")
-    elif share >= .75: score += 18; why.append(f"Land is {share:.0%} of value")
+    why, warn = [], []
     built = p["propertyYearBuilt"]
-    if built and built < 1950: score += 10; why.append(f"Built {built}")
+    share = land / total
+    if share >= .75: why.append(f"Land is {share:.0%} of value")
+    if built and built < 1950: why.append(f"Built {built}")
     drop = max((1 - b[1] / a[1] for a, b in zip(hist, hist[1:]) if a[1] > 0), default=0)
-    if drop >= .15: score += 15; why.append(f"Building assessment cut {drop:.0%} recently")
+    if drop >= .15: why.append(f"Building assessment cut {drop:.0%} recently")
     deeds = sorted(sales[code], key=lambda s: s["saleDate"])
     market = [s for s in deeds if (s["saleAmt"] or 0) > 10000]
     last = market[-1] if market else None
     held = TODAY.year - int(last["saleDate"][:4]) if last else None
-    if held is None or held >= 25: score += 20; why.append("Held 25+ years" if held else "No priced sale on record")
-    elif held >= 15: score += 10; why.append(f"Held {held} years")
-    elif held <= 3: score -= 25; why.append("Sold in last 3 years")
+    if held is None: why.append("No priced sale on record")
+    elif held >= 15: why.append(f"Held {held} years")
+    elif held <= 3: warn.append(f"Sold in last 3 years ({last['saleDate'][:4]})")
     since = f"{TODAY.year - 3}"
     events = {(s["salesTypeCode"] or "") for s in deeds if s["saleDate"][:4] >= since}
-    if events & {"E", "W"}: score += 20; why.append("Estate or will transfer in last 3 years")
-    if events & {"1", "K", "S"}: score += 20; why.append("Foreclosure, bank or short sale in last 3 years")
+    # "W" (will, survivorship or list of heirs) means heirs hold it. "E" (estate sale) means a buyer already bought it.
+    inherited = any(s["salesTypeCode"] == "W" and s["saleDate"][:4] >= since
+                    and not any(m["saleDate"] > s["saleDate"] for m in market) for s in deeds)
+    if inherited: why.append("Passed by will or survivorship, not sold since")
+    if events & {"1", "K", "S"}: why.append("Foreclosure, bank or short sale in last 3 years")
     mail, masked = clean(p["ownerStreetText"]), p["maskOwnerAddressInd"]
-    if not masked and mail and street_key(mail) != street_key(p["propertyStreetNbrNameText"]):
-        score += 12; why.append("Owner mails elsewhere")
-        if p["ownerStateCode"] not in ("VA", "DC", "MD"): score += 5; why.append("Owner out of area")
+    absentee = bool(not masked and mail and street_key(mail) != street_key(p["propertyStreetNbrNameText"]))
+    if absentee:
+        why.append("Owner mails elsewhere")
+        if p["ownerStateCode"] not in ("VA", "DC", "MD"): why.append("Owner out of area")
     recent = max(permits[code], default=None)
-    if recent is None or recent[:4] < str(TODAY.year - 15): score += 12; why.append("No permit in 15+ years")
-    elif recent[:4] >= str(TODAY.year - 3): score -= 20; why.append("Permit in last 3 years")
+    if recent is None or recent[:4] < str(TODAY.year - 15): why.append("No permit in 15+ years")
+    elif recent[:4] >= since: warn.append(f"Permit in last 3 years ({recent[:4]})")
     add("Arlington", clean(p["propertyStreetNbrNameText"]), kind,
-        float(p["latitudeCrd"] or 0), float(p["longitudeCrd"] or 0), score, "; ".join(why),
-        account=code, estate=bool(events & {"E", "W"}), absentee="Owner mails elsewhere" in why,
+        float(p["latitudeCrd"] or 0), float(p["longitudeCrd"] or 0), why, warn,
+        account=code, estate=inherited, absentee=absentee,
         year_built=built, lot_sf=p["lotSizeQty"] or None, assessed_total=total, assessed_building=building,
         last_sale=f"{last['saleDate'][:10]} ${last['saleAmt']:,.0f}" if last else "",
         owner="", mailing="" if masked else f"{mail}, {clean(p['ownerCityName'])} {p['ownerStateCode'] or ''} {p['ownerZipCode'] or ''}")
@@ -107,26 +108,27 @@ for r in alx:
     addr = clean(r["ADDRESS_GIS"])
     if not kind or not addr:
         continue
-    score, why = 0, []
+    why, warn = [], []
     owner = clean(f"{r['OWN_NAME'] or ''} {r['OWNERNAME2'] or ''}")
     mail = clean(r["OWN_ADD"])
-    if re.search(r"\bESTATE\b|\bEST OF\b|\bHEIRS\b|\bDECEASED\b|\bEXEC", owner): score += 35; why.append("Owner name suggests an estate")
-    elif re.search(r"\bTR\b|\bTRUST", owner): score += 5; why.append("Held in a trust")
-    if mail and street_key(mail) != street_key(addr):
-        score += 20; why.append("Owner mails elsewhere")
-        if clean(r["OWN_STAT"]) not in ("VA", "DC", "MD"): score += 10; why.append("Owner out of area")
-    if kind == "Vacant lot": score += 10; why.append("Vacant residential lot")
-    if re.search(r"\bLLC\b|\bHOMES\b|\bBUILDERS\b", owner): score -= 10; why.append("Owned by a company")
+    estate = bool(re.search(r"\bESTATE\b|\bEST OF\b|\bHEIRS\b|\bDECEASED\b|\bEXEC", owner))
+    if estate: why.append("Owner name suggests an estate")
+    elif re.search(r"\bTR\b|\bTRUST", owner): why.append("Held in a trust")
+    absentee = bool(mail and street_key(mail) != street_key(addr))
+    if absentee:
+        why.append("Owner mails elsewhere")
+        if clean(r["OWN_STAT"]) not in ("VA", "DC", "MD"): why.append("Owner out of area")
+    if kind == "Vacant lot": why.append("Vacant residential lot")
+    if re.search(r"\bLLC\b|\bHOMES\b|\bBUILDERS\b", owner): warn.append("Owned by a company")
     deed = str(r["INSTRUMENT"] or "")
-    if len(deed) == 9 and "20" + deed[:2] >= str(TODAY.year - 3): score -= 25; why.append("Recent deed")
+    if len(deed) == 9 and "20" + deed[:2] >= str(TODAY.year - 3): warn.append("Deed in last 3 years")
     c = r["centroid"] or {}
-    if c and miles((c["y"], c["x"]), OLD_TOWN) <= .6: score += 15; why.append("Near Old Town waterfront")
-    add("Alexandria", addr, kind, c.get("y"), c.get("x"), score, "; ".join(why),
-        account=r["ACCOUNTNO"], estate="Owner name suggests an estate" in why, absentee="Owner mails elsewhere" in why,
+    if c and miles((c["y"], c["x"]), OLD_TOWN) <= .6: why.append("Near Old Town waterfront")
+    add("Alexandria", addr, kind, c.get("y"), c.get("x"), why, warn,
+        account=r["ACCOUNTNO"], estate=estate, absentee=absentee,
         year_built=None, lot_sf=r["LAND_SF"], assessed_total=None, assessed_building=None, last_sale="",
         owner=owner, mailing=f"{mail}, {clean(r['OWN_CITY'])} {r['OWN_STAT'] or ''} {r['OWN_ZIP'] or ''}")
 
-leads.sort(key=lambda x: (-x["score"], x["miles_from_719"] if x["miles_from_719"] is not None else 99))
 # A flag keeps a property on the list whatever its score. "Owner elsewhere" alone is too common to do that.
 # A flag keeps a property on the short list whatever its score. "Owner elsewhere" alone is too common to do that.
 def house_key(addr):
@@ -141,25 +143,30 @@ listed = {}
 if os.path.exists("listings.json"):
     for l in json.load(open("listings.json")):
         if not l.get("addressLine2"):
-            listed[house_key(l.get("addressLine1"))] = dict(price=l.get("price"), days=l.get("daysOnMarket"), mls=l.get("mlsNumber"))
+            agent = l.get("listingAgent") or {}
+            listed[house_key(l.get("addressLine1"))] = dict(
+                price=l.get("price"), days=l.get("daysOnMarket"), mls=l.get("mlsNumber"), kind=l.get("listingType"),
+                agent=" ".join(filter(None, [agent.get("name"), agent.get("phone")])))
 for x in leads:
     x["sale"] = listed.get(house_key(x["address"])) if x["city"] == "Arlington" else None
-    x["top"] = bool(x["score"] >= (55 if x["city"] == "Arlington" else 30) or set(x["flags"]) - {"Owner elsewhere"})
-# every Arlington house is kept, so that any listing can be matched to it
+    x["top"] = x["score"] >= 3 or bool(set(x["flags"]) - {"Owner elsewhere"})
+# new construction is not a renovation candidate
+new_build = lambda x: (x["sale"] or {}).get("kind") == "New Construction"
+dropped = sum(map(new_build, leads))
+leads = [x for x in leads if not new_build(x)]
+leads.sort(key=lambda x: (-x["score"], x["address"]))
+# every Arlington house is kept, so that the whole county can be browsed
 keep = [x for x in leads if x["city"] == "Arlington" or x["top"]]
-print("for sale and matched:", sum(bool(x["sale"]) for x in keep), "of", len(listed))
-cols = ["sale", "score", "city", "address", "type", "flags", "why", "miles_from_719", "year_built", "lot_sf",
+print("new construction dropped:", dropped)
+cols = ["sale", "score", "city", "address", "type", "flags", "why", "warn", "year_built", "lot_sf",
         "assessed_total", "assessed_building", "last_sale", "owner", "mailing"]
 safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v  # no spreadsheet formulas
 with open("leads.csv", "w", newline="") as f:
     w = csv.writer(f)
     w.writerow(cols)
-    w.writerows([safe(", ".join(x[c]) if c == "flags" else (x[c] or {}).get("price") if c == "sale" else x[c]) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
+    w.writerows([safe("; ".join(x[c]) if c in ("flags", "why", "warn") else (x[c] or {}).get("price") if c == "sale" else x[c]) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
 blob = json.dumps(keep).replace("<", "\\u003c")
 json.dump(keep, open("leads.json", "w"))
-open("app.html", "w").write(open("template.html").read().replace("__DATA__", blob).replace("__DATE__", str(TODAY)).replace("__CAP__", str(MAX_PRICE)))
+from page import render
+open("app.html", "w").write(render(blob, str(TODAY), MAX_PRICE))
 print("scored", len(leads), "kept", len(keep), collections.Counter(x["city"] for x in keep))
-for city in ("Arlington", "Alexandria"):
-    top = [x for x in keep if x["city"] == city][:3]
-    for x in top: print(city, x["score"], x["address"], "|", x["why"])
-print("reference", [(x["score"], x["why"]) for x in leads if x["address"] == "719 S FAIRFAX ST"])

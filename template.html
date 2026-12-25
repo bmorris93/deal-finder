@@ -1,111 +1,157 @@
-<!doctype html><meta charset="utf-8"><title>Deal finder</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-body{font:14px system-ui,sans-serif;margin:16px;color:#1c1c1c}
-.bar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
-input,select,button{font:inherit;padding:5px}
-table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}
-tr.row{cursor:pointer}tr.row:hover{background:#f3f6fa}
-.detail td{background:#f8f8f8}.calc input{width:110px}textarea{width:100%;max-width:600px;height:60px}
-</style>
-<h2>Deal finder: Alexandria and Arlington</h2>
-<form id="lock" hidden><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button>Unlock</button> <span id="msg"></span></form>
-<div>Data pulled __DATE__. A high score means "worth a look", not "distressed": drive by before contacting anyone. Alexandria has no values, year built or sales, so compare scores within one city only. The price cap uses the asking price for listed houses and the county assessment otherwise; Alexandria houses stay listed because their value is unknown. Status and notes are saved in this browser.</div>
-<div class="bar">
-<select id="city"><option value="">Both cities</option><option>Alexandria</option><option selected>Arlington</option></select>
-<select id="type"><option value="">All types</option></select>
-<label>Min score <input id="min" type="number" placeholder="auto" style="width:70px"></label>
-<label>Within <input id="dist" type="number" step="0.5" style="width:70px"> miles of 719 S Fairfax</label>
-<label>Max price $ <input id="cap" type="number" step="50000" value="__CAP__" style="width:110px"></label>
-<label><input id="new" type="checkbox"> New in last 7 days</label>
-<input id="q" placeholder="Search address or reason">
-<select id="st"><option value="">Any status</option></select>
-<button id="exp">Export tracked</button>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Deal finder</title>
+<script>let theme;try{theme=localStorage.theme}catch(e){}
+document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia("(prefers-color-scheme: dark)").matches)</script>
+<style>/*__CSS__*/</style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+<div class="mx-auto max-w-4xl px-4 py-6">
+<header class="mb-5 flex items-center justify-between gap-3">
+  <div><h1 class="text-2xl font-semibold tracking-tight">Deal finder</h1><p class="text-sm text-slate-500 dark:text-slate-400">Updated __DATE__</p></div>
+  <button id="mode" class="btn" type="button"></button>
+</header>
+
+<form id="lock" hidden class="mx-auto mt-16 max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+  <label class="label">Password<input id="pw" type="password" autocomplete="current-password" class="field" required></label>
+  <button class="mt-4 w-full cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 font-medium text-white hover:bg-indigo-500">Show the list</button>
+  <p id="msg" class="mt-3 text-sm text-slate-500" role="status"></p>
+</form>
+
+<main id="app" hidden>
+  <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <label class="label">Max price<input id="cap" type="number" step="50000" value="__CAP__" class="field"></label>
+    <label class="label">Days on market, at least<input id="dmin" type="number" min="0" placeholder="any" class="field"></label>
+    <label class="label">Days on market, at most<input id="dmax" type="number" min="0" placeholder="any" class="field"></label>
+    <label class="label">Sort by<select id="sort" class="field"><option value="score">Highest score</option><option value="new">Newest listing</option><option value="old">Longest listed</option><option value="price">Lowest price</option></select></label>
+  </div>
+  <div class="mb-3 flex flex-wrap gap-2">
+    <label class="chip"><input id="sale" type="checkbox" class="sr-only" checked>For sale</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Owner elsewhere">Owner elsewhere</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Estate">Estate</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Vacant lot">Vacant lot</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Unpaid taxes">Unpaid taxes</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Looks vacant">Looks vacant</label>
+    <label class="chip"><input id="clean" type="checkbox" class="sr-only">Hide warnings</label>
+    <label class="chip"><input id="new" type="checkbox" class="sr-only">New this week</label>
+  </div>
+  <div class="mb-4 flex flex-wrap gap-2">
+    <input id="q" type="search" placeholder="Search street or reason" class="field min-w-48 flex-1">
+    <select id="city" class="field"><option selected>Arlington</option><option>Alexandria</option><option value="">Both cities</option></select>
+    <select id="st" class="field"><option value="">Any status</option></select>
+    <button id="exp" class="btn" type="button">Export tracked</button>
+  </div>
+  <p id="n" class="mb-2 text-sm text-slate-500 dark:text-slate-400" role="status"></p>
+  <ul id="list" class="space-y-3"></ul>
+  <button id="more" class="btn mt-4 w-full" type="button">Show more</button>
+  <p class="mt-6 text-xs text-slate-500">Score is the number of signals found, one point each. It does not measure condition: see the house before making an offer. The price limit uses the asking price, or the county assessment if not listed.</p>
+</main>
 </div>
-<div class="bar"><label><b>For-sale list</b> (CSV export from your agent): <input type="file" id="file" accept=".csv"></label>
-<label><input type="checkbox" id="sale"> For sale only</label><button id="clear">Remove uploaded list</button><span id="info"></span></div>
-<div class="bar">Show only:
-<label><input type="checkbox" class="flag" value="Owner elsewhere"> Owner elsewhere</label>
-<label><input type="checkbox" class="flag" value="Estate"> Estate</label>
-<label><input type="checkbox" class="flag" value="Vacant lot"> Vacant lot</label>
-<label><input type="checkbox" class="flag" value="Unpaid taxes"> Unpaid taxes</label>
-<label><input type="checkbox" class="flag" value="Looks vacant"> Looks vacant (marked by you)</label>
-</div>
-<div id="n"></div>
-<table><thead><tr><th>Score</th><th>Address</th><th>Type</th><th>Flags</th><th>Why</th><th>Asking</th><th>Assessed</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table>
 <script>
 let D=__DATA__;
-const STAT=["New","Drive by","Contacted","Offer made","Pass"];
+const STAT=["New","Drive by","Contacted","Offer made","Pass"], PAGE=50;
+let T={}, shown=PAGE;
+try{T=JSON.parse(localStorage.dealTrack||"{}")}catch(e){}
 const $=id=>document.getElementById(id), key=x=>x.city+"|"+x.address;
-let T={}; try{T=JSON.parse(localStorage.dealTrack||"{}")}catch(e){}
 const save=()=>{try{localStorage.dealTrack=JSON.stringify(T)}catch(e){}};
-const flags=x=>[...x.flags,...(T[key(x)]?.vacant?["Looks vacant"]:[])];
-let U={}; try{U=JSON.parse(localStorage.dealListings||"{}")}catch(e){}
-const W={STREET:"ST",AVENUE:"AVE",ROAD:"RD",DRIVE:"DR",PLACE:"PL",COURT:"CT",LANE:"LN",BOULEVARD:"BLVD",TERRACE:"TER",CIRCLE:"CIR",NORTH:"N",SOUTH:"S",EAST:"E",WEST:"W"};
-const hkey=a=>{const w=String(a||"").toUpperCase().split(",")[0].replace(/\./g,"").trim().split(/\s+/).map(x=>W[x]||x),d=["N","S","E","W"];return [...w.filter(x=>!d.includes(x)),...w.filter(x=>d.includes(x)).sort()].join(" ")};
-const sale=x=>x.sale||(x.city=="Arlington"?U.rows?.[hkey(x.address)]:null);
-function parseCSV(s){const out=[[""]];let q=false;for(let i=0;i<s.length;i++){const c=s[i],r=out[out.length-1];
- if(q){if(c=='"'&&s[i+1]=='"'){r[r.length-1]+='"';i++}else if(c=='"')q=false;else r[r.length-1]+=c}
- else if(c=='"')q=true;else if(c==",")r.push("");else if(c=="\n")out.push([""]);else if(c!="\r")r[r.length-1]+=c}return out}
-function load(text){const [head,...rows]=parseCSV(text.replace(/^\uFEFF/,""));
- const col=(...res)=>{for(const re of res){const i=head.findIndex(h=>re.test(h.trim()));if(i>=0)return i}return -1};
- const a=col(/^(street )?address( line 1)?$/i,/address/i),p=col(/^(list|current|asking) ?price$/i,/price/i),s=col(/status/i),c=col(/^city$/i),m=col(/mls.*(#|num|id)|^mls$/i),d=col(/^dom$|days on/i),n=col(/unit/i);
- if(a<0){$("info").textContent="No address column found in that file.";return}
- const got={};let count=0;
- rows.forEach(r=>{if(!r[a]||(c>=0&&r[c]&&!/arlington/i.test(r[c]))||(s>=0&&r[s]&&!/^(act|coming|a$)/i.test(r[s].trim()))||(n>=0&&r[n])||/#|\bunit\b|\bapt\b/i.test(r[a]))return;
-  got[hkey(r[a])]={price:p>=0?+String(r[p]).replace(/[^0-9.]/g,"")||null:null,days:d>=0?r[d]:null,mls:m>=0?r[m]:null};count++});
- U={rows:got,count,date:new Date().toISOString().slice(0,10)};try{localStorage.dealListings=JSON.stringify(U)}catch(e){}
- $("sale").checked=true;draw()}
 const money=v=>v?"$"+Math.round(v).toLocaleString():"";
-function el(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e}
-STAT.forEach(t=>el("option",t,$("st")));
-function detail(x,tr){
- if(tr.nextSibling&&tr.nextSibling.className=="detail"){tr.nextSibling.remove();return}
- const d=el("tr");d.className="detail";const c=el("td",null,d);c.colSpan=8;
- [["Owner",x.owner],["Mailing address",x.mailing],["Built",x.year_built],["Lot sq ft",x.lot_sf],["Building assessment",money(x.assessed_building)],["Last priced sale",x.last_sale],["Miles from 719",x.miles_from_719]].forEach(([k,v])=>{if(v)el("div",k+": "+v,c)});
- const l=sale(x);if(l)el("div","For sale: "+[money(l.price),l.days!=null&&l.days!==""?l.days+" days on market":"",l.mls?"MLS "+l.mls:""].filter(Boolean).join(", "),c);
- const a=el("a","Open in Google Maps",el("div",null,c));a.target="_blank";a.href="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(x.address+", "+x.city+", VA");
- const k=key(x), rec=()=>T[k]||(T[k]={status:"New",note:""});
- const vl=el("label",null,el("div",null,c)),vc=el("input",null,vl);vc.type="checkbox";vl.append(" Looks vacant (from a drive-by)");vc.checked=!!T[k]?.vacant;
- vc.onchange=()=>{rec().vacant=vc.checked;save();tr.children[3].textContent=flags(x).join(", ")};
- const s=el("select",null,el("div","Status: ",c));STAT.forEach(t=>el("option",t,s));s.value=T[k]?.status||"New";
- s.onchange=()=>{rec().status=s.value;save();tr.lastChild.textContent=s.value};
- const t=el("textarea",null,el("div",null,c));t.placeholder="Notes";t.value=T[k]?.note||"";t.oninput=()=>{rec().note=t.value;save()};
- const m=el("div",null,c);m.className="calc";el("b","Maximum offer: ",m);
- const f={};[["arv","Resale value after renovation",""],["pct","Percent of resale",70],["rehab","Renovation cost",""]].forEach(([id,l,v])=>{const lab=el("label"," "+l+" ",m);f[id]=el("input",null,lab);f[id].type="number";f[id].value=v});
- const out=el("b","",m);m.oninput=()=>{out.textContent=f.arv.value&&f.rehab.value?" = "+money(f.arv.value*f.pct.value/100-f.rehab.value):""};
- tr.after(d);
+const flags=x=>[...x.flags,...(T[key(x)]?.vacant?["Looks vacant"]:[])];
+function el(tag,cls,text,parent){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e}
+function link(text,href,parent){const a=el("a","text-indigo-600 underline underline-offset-2 dark:text-indigo-400",text,parent);a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a}
+
+const modeLabel=()=>$("mode").textContent=document.documentElement.classList.contains("dark")?"Light mode":"Dark mode";
+$("mode").onclick=()=>{const dark=document.documentElement.classList.toggle("dark");try{localStorage.theme=dark?"dark":"light"}catch(e){}modeLabel()};
+modeLabel();
+
+function details(x,box){
+  const facts=el("dl","grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3",null,box);
+  [["Type",x.type],["Built",x.year_built],["Lot sq ft",x.lot_sf],["County assessment",money(x.assessed_total)],["Building only",money(x.assessed_building)],["Last priced sale",x.last_sale],["Owner",x.owner],["Owner mail",x.mailing],["Listing agent",x.sale?.agent],["MLS",x.sale?.mls]].forEach(([k,v])=>{
+    if(!v)return;const d=el("div",null,null,facts);el("dt","text-xs text-slate-500",k,d);el("dd","break-words",v,d)});
+  const where=encodeURIComponent(x.address+", "+x.city+", VA"), links=el("div","mt-3 flex gap-4 text-sm",null,box);
+  link("Map","https://www.google.com/maps/search/?api=1&query="+where,links);
+  link("Search for photos","https://www.google.com/search?q="+where,links);
+
+  const k=key(x), rec=()=>T[k]||(T[k]={status:"New",note:""});
+  const track=el("div","mt-4 flex flex-wrap items-center gap-3",null,box);
+  const s=el("select","field",null,track);s.setAttribute("aria-label","Status");STAT.forEach(t=>el("option",null,t,s));s.value=T[k]?.status||"New";
+  s.onchange=()=>{rec().status=s.value;save()};
+  const vl=el("label","flex items-center gap-2 text-sm",null,track),vc=el("input",null,null,vl);vc.type="checkbox";vl.append("Looks vacant");vc.checked=!!T[k]?.vacant;
+  vc.onchange=()=>{rec().vacant=vc.checked;save()};
+  const note=el("textarea","field mt-3 h-20 w-full",null,box);note.placeholder="Notes";note.value=T[k]?.note||"";note.oninput=()=>{rec().note=note.value;save()};
+
+  const calc=el("div","mt-3 flex flex-wrap items-end gap-3",null,box), f={};
+  [["arv","Resale value after work",""],["pct","% of resale",70],["rehab","Renovation cost",""]].forEach(([id,l,v])=>{const lab=el("label","label",l,calc);f[id]=el("input","field w-40",null,lab);f[id].type="number";f[id].value=v});
+  const out=el("p","pb-2 text-sm font-semibold","",calc);
+  calc.oninput=()=>{out.textContent=f.arv.value&&f.rehab.value?"Max offer "+money(f.arv.value*f.pct.value/100-f.rehab.value):""};
 }
+
+function card(x){
+  const li=el("li","rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900");
+  const head=el("button","flex w-full cursor-pointer gap-4 p-4 text-left",null,li);head.type="button";head.setAttribute("aria-expanded","false");
+  const score=el("div","flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",null,head);
+  el("span","text-lg font-semibold leading-none",x.score,score);el("span","text-[10px]",x.score==1?"point":"points",score);
+  const body=el("div","min-w-0 flex-1",null,head);
+  const top=el("div","flex flex-wrap items-baseline justify-between gap-x-3",null,body);
+  el("span","font-semibold",x.address+(x.city=="Arlington"?"":", "+x.city),top);
+  el("span","font-semibold",x.sale?money(x.sale.price):"Not listed",top);
+  el("div","text-sm text-slate-500 dark:text-slate-400",[x.type,x.sale&&x.sale.days!=null?x.sale.days+" days on market":"",x.sale&&x.sale.kind!="Standard"?x.sale.kind:""].filter(Boolean).join(" · "),body);
+  const tags=el("div","mt-2 flex flex-wrap gap-1",null,body);
+  x.why.forEach(w=>el("span","tag",w,tags));
+  x.warn.forEach(w=>el("span","rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-300","⚠ "+w,tags));
+  const more=el("div","hidden border-t border-slate-200 p-4 dark:border-slate-800",null,li);
+  head.onclick=()=>{if(!more.childElementCount)details(x,more);head.setAttribute("aria-expanded",String(!more.classList.toggle("hidden")))};
+  return li;
+}
+
 function draw(){
- const q=$("q").value.toUpperCase(), only=$("sale").checked, min=$("min").value, cap=+$("cap").value;
- const rows=D.filter(x=>{const l=sale(x), price=l?l.price:x.assessed_total;
-  return (!$("city").value||x.city==$("city").value)&&(!$("type").value||x.type==$("type").value)
-  &&(only?!!l:true)&&(min!==""?x.score>=+min:(only||x.top))&&(!cap||price==null||price<=cap)
-  &&(!$("dist").value||(x.miles_from_719!=null&&x.miles_from_719<=+$("dist").value))
-  &&[...document.querySelectorAll(".flag:checked")].every(c=>flags(x).includes(c.value))&&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<7*864e5))
-  &&(!q||(x.address+" "+x.why).toUpperCase().includes(q))&&(!$("st").value||(T[key(x)]?.status||"New")==$("st").value)});
- const n=U.rows?D.filter(x=>x.city=="Arlington"&&U.rows[hkey(x.address)]).length:0;
- $("info").textContent=U.rows?`${U.count} listings uploaded ${U.date}, ${n} matched to a house`:"";
- $("tb").textContent="";$("n").textContent=rows.length+" matches"+(rows.length>300?" (showing the first 300)":"");
- rows.slice(0,300).forEach(x=>{const tr=el("tr",null,$("tb"));tr.className="row";
-  [x.score,x.address+", "+x.city,x.type,flags(x).join(", "),x.why,money(sale(x)?.price),money(x.assessed_total),T[key(x)]?.status||""].forEach(v=>el("td",v,tr));tr.onclick=()=>detail(x,tr)});
+  const q=$("q").value.toUpperCase(), only=$("sale").checked, cap=+$("cap").value, lo=$("dmin").value, hi=$("dmax").value;
+  const want=[...document.querySelectorAll(".flag:checked")].map(c=>c.value);
+  const rows=D.filter(x=>{const price=x.sale?x.sale.price:x.assessed_total, days=x.sale?.days;
+    return (!$("city").value||x.city==$("city").value)
+    &&(only?!!x.sale:(x.top||!!x.sale||want.length||q))
+    &&(!cap||price==null||price<=cap)
+    &&(lo===""||(days!=null&&days>=+lo))&&(hi===""||(days!=null&&days<=+hi))
+    &&want.every(f=>flags(x).includes(f))
+    &&(!$("clean").checked||!x.warn.length)
+    &&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<8*864e5))
+    &&(!q||(x.address+" "+x.why.join(" ")).toUpperCase().includes(q))
+    &&(!$("st").value||(T[key(x)]?.status||"New")==$("st").value)});
+  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(a.sale?.days??1e9)-(b.sale?.days??1e9),old:(a,b)=>(b.sale?.days??-1)-(a.sale?.days??-1),price:(a,b)=>(a.sale?.price??a.assessed_total??1e12)-(b.sale?.price??b.assessed_total??1e12)};
+  rows.sort(by[$("sort").value]);
+  $("list").replaceChildren(...rows.slice(0,shown).map(card));
+  $("n").textContent=rows.length?rows.length.toLocaleString()+" properties":"Nothing matches. Try removing a filter.";
+  $("more").hidden=rows.length<=shown;
 }
-["sale","new","cap","city","type","min","dist","q","st"].forEach(i=>$(i).oninput=draw);
-$("exp").onclick=()=>{const q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
- const csv=["property,status,note,looks_vacant",...Object.entries(T).map(([k,v])=>[k,v.status,v.note,v.vacant?"yes":""].map(q).join(","))].join("\n");
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv]));a.download="tracked.csv";a.click()};
+
 function start(){
- $("file").onchange=e=>e.target.files[0]?.text().then(load);
- $("clear").onclick=()=>{U={};delete localStorage.dealListings;$("file").value="";$("sale").checked=D.some(x=>x.sale);draw()};
- $("sale").checked=!!U.rows||D.some(x=>x.sale);document.querySelectorAll(".flag").forEach(c=>c.onchange=draw);[...new Set(D.map(x=>x.type))].sort().forEach(t=>el("option",t,$("type")));draw()}
+  STAT.forEach(t=>el("option",null,t,$("st")));
+  $("app").hidden=false;
+  ["cap","dmin","dmax","sort","sale","clean","new","q","city","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
+  document.querySelectorAll(".flag").forEach(c=>c.onchange=()=>{shown=PAGE;draw()});
+  $("more").onclick=()=>{shown+=PAGE;draw()};
+  $("sale").checked=D.some(x=>x.sale);
+  $("exp").onclick=()=>{const q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+    const csv=["property,status,note,looks_vacant",...Object.entries(T).map(([k,v])=>[k,v.status,v.note,v.vacant?"yes":""].map(q).join(","))].join("\n");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv]));a.download="tracked.csv";a.click()};
+  draw();
+}
+
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function unlock(e){e.preventDefault();$("msg").textContent="Opening...";
- try{const j=await (await fetch("data.json",{cache:"no-store"})).json();
-  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value),"PBKDF2",false,["deriveKey"]);
-  const k=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:b64(j.salt),iterations:j.iterations},base,{name:"AES-GCM",length:256},false,["decrypt"]);
-  const z=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(j.iv)},k,b64(j.data));
-  D=JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+async function unlock(e){
+  e.preventDefault();$("msg").textContent="Opening…";
+  try{
+    const j=await (await fetch("data.json",{cache:"no-store"})).json();
+    const base=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value),"PBKDF2",false,["deriveKey"]);
+    const k=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:b64(j.salt),iterations:j.iterations},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+    const z=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(j.iv)},k,b64(j.data));
+    D=JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  }catch(err){$("msg").textContent="Wrong password, or the data did not load.";return}
   $("lock").hidden=true;start();
- }catch(err){$("msg").textContent="Wrong password, or the data did not load."}}
-if(D)start();else{$("lock").hidden=false;$("lock").onsubmit=unlock}
+}
+if(D)start();else{$("lock").hidden=false;$("lock").onsubmit=unlock;$("pw").focus()}
 </script>
+</body>
+</html>
