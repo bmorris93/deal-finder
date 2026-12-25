@@ -36,5 +36,5 @@ for page in range(4):
         break
 with open("sold.json", "w") as f:
     json.dump([{k: r.get(k) for k in ("addressLine1", "county", "propertyType", "latitude", "longitude",
-                                      "subdivision", "yearBuilt", "lastSaleDate", "lastSalePrice")} for r in sold], f)
+                                      "subdivision", "yearBuilt", "squareFootage", "lastSaleDate", "lastSalePrice")} for r in sold], f)
 print("Alexandria sale records:", len(sold), "requests used:", used)

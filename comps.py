@@ -11,9 +11,9 @@ def street_name(addr):
     drop = {"N", "S", "E", "W", "ST", "STREET", "AVE", "RD", "DR", "PL", "CT", "LN", "BLVD", "TER", "CIR", "WAY"}
     return " ".join(w for w in words[1:] if w not in drop)
 
-def sale(city, address, kind, lat, lon, area, built, date, price):
+def sale(city, address, kind, lat, lon, area, built, date, price, sqft=None):
     return dict(city=city, address=" ".join(address.upper().split()), kind=kind, lat=lat, lon=lon, area=area,
-                built=built, date=date[:10], price=price, street=street_name(address))
+                built=built, date=date[:10], price=price, sqft=sqft, street=street_name(address))
 
 def arlington(properties, sales, kinds):
     homes = {p["realEstatePropertyCode"]: p for p in properties if p["propertyClassTypeDsc"] in kinds}
@@ -31,7 +31,7 @@ def alexandria():
     if not os.path.exists("sold.json"):
         return []
     return [sale("Alexandria", r["addressLine1"], "Townhouse" if r["propertyType"] == "Townhouse" else "Detached",
-                 r["latitude"], r["longitude"], r["subdivision"], r["yearBuilt"], r["lastSaleDate"], r["lastSalePrice"])
+                 r["latitude"], r["longitude"], r["subdivision"], r["yearBuilt"], r["lastSaleDate"], r["lastSalePrice"], r.get("squareFootage"))
             for r in json.load(open("sold.json"))
             if r["county"] == "Alexandria City" and r["lastSaleDate"] and r["lastSaleDate"][:10] >= SINCE
             and (r["lastSalePrice"] or 0) > 100_000 and r["latitude"]]
@@ -53,7 +53,7 @@ def find(pool, address, kind, lat, lon, area, miles, limit=6):
         elif d <= .25: tier, label = 2, "Within 1/4 mile"
         elif d <= .5: tier, label = 3, "Within 1/2 mile"
         else: continue
-        found.append((tier, d, dict(address=s["address"], price=s["price"], date=s["date"], built=s["built"],
+        found.append((tier, d, dict(address=s["address"], price=s["price"], date=s["date"], built=s["built"], sqft=s["sqft"],
                                     where=label, miles=round(d, 2))))
     return [c for _, _, c in sorted(found, key=lambda x: x[:2])[:limit]]
 

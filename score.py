@@ -180,7 +180,7 @@ if os.path.exists("listings.json"):
             agent = l.get("listingAgent") or {}
             listed[city, house_key(l.get("addressLine1"))] = dict(
                 price=l.get("price"), days=l.get("daysOnMarket"), mls=l.get("mlsNumber"), kind=l.get("listingType"),
-                built=l.get("yearBuilt"), zip=l.get("zipCode"),
+                built=l.get("yearBuilt"), sqft=l.get("squareFootage"), zip=l.get("zipCode"),
                 agent=" ".join(filter(None, [agent.get("name"), agent.get("phone")])))
 for x in leads:
     x["sale"] = listed.get((x["city"], house_key(x["address"])))
@@ -212,14 +212,14 @@ keep = leads
 for city in ("Arlington", "Alexandria"):
     print(city, "for sale and matched:", sum(bool(x["sale"]) for x in keep if x["city"] == city))
 print("new construction dropped:", dropped)
-cols = ["sale", "score", "city", "address", "zip", "hood", "type", "flags", "why", "warn", "year_built", "lot_sf",
+cols = ["sale", "living_sqft", "score", "city", "address", "zip", "hood", "type", "flags", "why", "warn", "year_built", "lot_sf",
         "comp_median", "below", "comps", "assessed_total", "assessed_building", "last_sale", "owner", "mailing"]
 safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v  # no spreadsheet formulas
 with open("leads.csv", "w", newline="") as f:
     w = csv.writer(f)
     w.writerow(cols)
     w.writerows([safe("; ".join(x[c]) if c in ("flags", "why", "warn") else (x[c] or {}).get("price") if c == "sale"
-                    else "; ".join(f"{s['address']} ${s['price']:,.0f} {s['date']}" for s in x[c]) if c == "comps" else x.get(c)) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
+                    else "; ".join(f"{s['address']} ${s['price']:,.0f} {s['date']}" for s in x[c]) if c == "comps" else (x["sale"] or {}).get("sqft") if c == "living_sqft" else x.get(c)) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
 blob = json.dumps(keep).replace("<", "\\u003c")
 json.dump(keep, open("leads.json", "w"))
 from page import render

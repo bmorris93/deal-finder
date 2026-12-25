@@ -27,7 +27,17 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v5
       - run: python fetch.py
-      - run: python listings.py
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: listings
+        uses: actions/cache@v4
+        with:
+          path: |
+            listings.json
+            sold.json
+          key: rentcast-${{ steps.week.outputs.week }}-${{ hashFiles('listings.py') }}
+      - if: steps.listings.outputs.cache-hit != 'true'
+        run: python listings.py
         env:
           RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
       - run: python score.py

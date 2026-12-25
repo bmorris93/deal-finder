@@ -27,7 +27,8 @@ document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia(
     <label class="seg"><input type="radio" name="city" value="Arlington" class="sr-only">Arlington</label>
     <label class="seg"><input type="radio" name="city" value="Alexandria" class="sr-only">Alexandria</label>
   </div>
-  <div class="mb-3 grid grid-cols-2 gap-3">
+  <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <label class="label">Living sq ft, at least<input id="smin" type="number" min="0" step="100" placeholder="any" class="field"></label>
     <label class="label">Neighborhood<select id="hood" class="field"></select></label>
     <label class="label">Zip code<select id="zip" class="field"></select></label>
   </div>
@@ -77,13 +78,13 @@ modeLabel();
 
 function details(x,box){
   const facts=el("dl","grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3",null,box);
-  [["Type",x.type],["Built",x.year_built],["Lot sq ft",x.lot_sf],["County assessment",money(x.assessed_total)],["Building only",money(x.assessed_building)],["Last priced sale",x.last_sale],["Owner",x.owner],["Owner mail",x.mailing],["Listing agent",x.sale?.agent],["MLS",x.sale?.mls]].forEach(([k,v])=>{
+  [["Type",x.type],["Built",x.year_built],["Living sq ft",x.sale?.sqft?.toLocaleString()],["Lot sq ft",x.lot_sf?.toLocaleString()],["County assessment",money(x.assessed_total)],["Building only",money(x.assessed_building)],["Last priced sale",x.last_sale],["Owner",x.owner],["Owner mail",x.mailing],["Listing agent",x.sale?.agent],["MLS",x.sale?.mls]].forEach(([k,v])=>{
     if(!v)return;const d=el("div",null,null,facts);el("dt","text-xs text-slate-500",k,d);el("dd","break-words",v,d)});
   if(x.comps?.length){
     el("h3","mt-4 text-sm font-semibold","Recent sales nearby"+(x.comp_median?" · median "+money(x.comp_median):""),box);
     const list=el("ul","mt-1 divide-y divide-slate-200 text-sm dark:divide-slate-800",null,box);
     x.comps.forEach(c=>{const row=el("li","flex flex-wrap items-baseline justify-between gap-x-3 py-1.5",null,list);
-      const left=el("div",null,null,row);el("span","font-medium",c.address,left);el("span","ml-2 text-xs text-slate-500",[c.where,c.miles+" mi",c.built?"built "+c.built:""].filter(Boolean).join(" · "),left);
+      const left=el("div",null,null,row);el("span","font-medium",c.address,left);el("span","ml-2 text-xs text-slate-500",[c.where,c.miles+" mi",c.sqft?c.sqft.toLocaleString()+" sq ft":"",c.built?"built "+c.built:""].filter(Boolean).join(" · "),left);
       el("div",null,money(c.price)+" · "+c.date,row)});
   }else if(x.sale||x.flags.includes("Estate"))el("p","mt-4 text-sm text-slate-500","No comparable sales within half a mile in the last year.",box);
   const where=encodeURIComponent(x.address+", "+x.city+", VA"), links=el("div","mt-3 flex gap-4 text-sm",null,box);
@@ -114,7 +115,8 @@ function card(x){
   el("span","font-semibold",x.address,top);
   el("span","font-semibold",x.sale?money(x.sale.price):"Not listed",top);
   el("div","text-sm text-slate-600 dark:text-slate-300",[x.hood,x.city+" "+x.zip].filter(Boolean).join(" · "),body);
-  el("div","text-sm text-slate-500 dark:text-slate-400",[x.type,x.sale&&x.sale.days!=null?x.sale.days+" days on market":"",x.sale&&x.sale.kind!="Standard"?x.sale.kind:""].filter(Boolean).join(" · "),body);
+  el("div","text-sm text-slate-500 dark:text-slate-400",[x.type,x.sale?.sqft?x.sale.sqft.toLocaleString()+" living sq ft":"",x.lot_sf?x.lot_sf.toLocaleString()+" lot sq ft":"",x.sale&&x.sale.days!=null?x.sale.days+" days on market":"",x.sale&&x.sale.kind!="Standard"?x.sale.kind:""].filter(Boolean).join(" · "),body);
+  if(x.sale)el("div","mt-1 text-sm font-medium text-indigo-700 dark:text-indigo-300",x.comps?.length?x.comps.length+(x.comps.length==1?" nearby sale":" nearby sales")+(x.comp_median?" · median "+money(x.comp_median):"")+" · tap to see":"No nearby sales found",body);
   const tags=el("div","mt-2 flex flex-wrap gap-1",null,body);
   if(x.below!=null)el("span","rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",Math.round(x.below*100)+"% below comps",tags);
   x.why.forEach(w=>el("span","tag",w,tags));
@@ -140,6 +142,7 @@ function draw(){
     &&(only?!!x.sale:(x.top||!!x.sale||want.length||q||$("hood").value||$("zip").value))
     &&(!cap||price==null||price<=cap)
     &&(lo===""||(days!=null&&days>=+lo))&&(hi===""||(days!=null&&days<=+hi))
+    &&(!$("smin").value||(x.sale?.sqft??0)>=+$("smin").value)
     &&want.every(f=>flags(x).includes(f))
     &&(!$("clean").checked||!x.warn.length)
     &&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<8*864e5))
@@ -156,7 +159,7 @@ function start(){
   STAT.forEach(t=>el("option",null,t,$("st")));
   $("app").hidden=false;options();
   document.querySelectorAll("[name=city]").forEach(c=>c.onchange=()=>{options();shown=PAGE;draw()});
-  ["cap","dmin","dmax","sort","sale","clean","new","q","hood","zip","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
+  ["cap","dmin","dmax","sort","sale","clean","new","q","hood","zip","smin","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
   document.querySelectorAll(".flag").forEach(c=>c.onchange=()=>{shown=PAGE;draw()});
   $("more").onclick=()=>{shown+=PAGE;draw()};
   $("sale").checked=D.some(x=>x.sale);
