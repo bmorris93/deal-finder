@@ -1,0 +1,11 @@
+data/
+site/
+__pycache__/
+leads.csv
+leads.json
+app.html
+listings.json
+*.zip
+wholesaler_prospects.csv
+tracked.csv
+arlington_for_sale.csv

@@ -1,0 +1,111 @@
+<!doctype html><meta charset="utf-8"><title>Deal finder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:14px system-ui,sans-serif;margin:16px;color:#1c1c1c}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+input,select,button{font:inherit;padding:5px}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover{background:#f3f6fa}
+.detail td{background:#f8f8f8}.calc input{width:110px}textarea{width:100%;max-width:600px;height:60px}
+</style>
+<h2>Deal finder: Alexandria and Arlington</h2>
+<form id="lock" hidden><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button>Unlock</button> <span id="msg"></span></form>
+<div>Data pulled __DATE__. A high score means "worth a look", not "distressed": drive by before contacting anyone. Alexandria has no values, year built or sales, so compare scores within one city only. The price cap uses the asking price for listed houses and the county assessment otherwise; Alexandria houses stay listed because their value is unknown. Status and notes are saved in this browser.</div>
+<div class="bar">
+<select id="city"><option value="">Both cities</option><option>Alexandria</option><option selected>Arlington</option></select>
+<select id="type"><option value="">All types</option></select>
+<label>Min score <input id="min" type="number" placeholder="auto" style="width:70px"></label>
+<label>Within <input id="dist" type="number" step="0.5" style="width:70px"> miles of 719 S Fairfax</label>
+<label>Max price $ <input id="cap" type="number" step="50000" value="__CAP__" style="width:110px"></label>
+<label><input id="new" type="checkbox"> New in last 7 days</label>
+<input id="q" placeholder="Search address or reason">
+<select id="st"><option value="">Any status</option></select>
+<button id="exp">Export tracked</button>
+</div>
+<div class="bar"><label><b>For-sale list</b> (CSV export from your agent): <input type="file" id="file" accept=".csv"></label>
+<label><input type="checkbox" id="sale"> For sale only</label><button id="clear">Remove uploaded list</button><span id="info"></span></div>
+<div class="bar">Show only:
+<label><input type="checkbox" class="flag" value="Owner elsewhere"> Owner elsewhere</label>
+<label><input type="checkbox" class="flag" value="Estate"> Estate</label>
+<label><input type="checkbox" class="flag" value="Vacant lot"> Vacant lot</label>
+<label><input type="checkbox" class="flag" value="Unpaid taxes"> Unpaid taxes</label>
+<label><input type="checkbox" class="flag" value="Looks vacant"> Looks vacant (marked by you)</label>
+</div>
+<div id="n"></div>
+<table><thead><tr><th>Score</th><th>Address</th><th>Type</th><th>Flags</th><th>Why</th><th>Asking</th><th>Assessed</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table>
+<script>
+let D=__DATA__;
+const STAT=["New","Drive by","Contacted","Offer made","Pass"];
+const $=id=>document.getElementById(id), key=x=>x.city+"|"+x.address;
+let T={}; try{T=JSON.parse(localStorage.dealTrack||"{}")}catch(e){}
+const save=()=>{try{localStorage.dealTrack=JSON.stringify(T)}catch(e){}};
+const flags=x=>[...x.flags,...(T[key(x)]?.vacant?["Looks vacant"]:[])];
+let U={}; try{U=JSON.parse(localStorage.dealListings||"{}")}catch(e){}
+const W={STREET:"ST",AVENUE:"AVE",ROAD:"RD",DRIVE:"DR",PLACE:"PL",COURT:"CT",LANE:"LN",BOULEVARD:"BLVD",TERRACE:"TER",CIRCLE:"CIR",NORTH:"N",SOUTH:"S",EAST:"E",WEST:"W"};
+const hkey=a=>{const w=String(a||"").toUpperCase().split(",")[0].replace(/\./g,"").trim().split(/\s+/).map(x=>W[x]||x),d=["N","S","E","W"];return [...w.filter(x=>!d.includes(x)),...w.filter(x=>d.includes(x)).sort()].join(" ")};
+const sale=x=>x.sale||(x.city=="Arlington"?U.rows?.[hkey(x.address)]:null);
+function parseCSV(s){const out=[[""]];let q=false;for(let i=0;i<s.length;i++){const c=s[i],r=out[out.length-1];
+ if(q){if(c=='"'&&s[i+1]=='"'){r[r.length-1]+='"';i++}else if(c=='"')q=false;else r[r.length-1]+=c}
+ else if(c=='"')q=true;else if(c==",")r.push("");else if(c=="\n")out.push([""]);else if(c!="\r")r[r.length-1]+=c}return out}
+function load(text){const [head,...rows]=parseCSV(text.replace(/^\uFEFF/,""));
+ const col=(...res)=>{for(const re of res){const i=head.findIndex(h=>re.test(h.trim()));if(i>=0)return i}return -1};
+ const a=col(/^(street )?address( line 1)?$/i,/address/i),p=col(/^(list|current|asking) ?price$/i,/price/i),s=col(/status/i),c=col(/^city$/i),m=col(/mls.*(#|num|id)|^mls$/i),d=col(/^dom$|days on/i),n=col(/unit/i);
+ if(a<0){$("info").textContent="No address column found in that file.";return}
+ const got={};let count=0;
+ rows.forEach(r=>{if(!r[a]||(c>=0&&r[c]&&!/arlington/i.test(r[c]))||(s>=0&&r[s]&&!/^(act|coming|a$)/i.test(r[s].trim()))||(n>=0&&r[n])||/#|\bunit\b|\bapt\b/i.test(r[a]))return;
+  got[hkey(r[a])]={price:p>=0?+String(r[p]).replace(/[^0-9.]/g,"")||null:null,days:d>=0?r[d]:null,mls:m>=0?r[m]:null};count++});
+ U={rows:got,count,date:new Date().toISOString().slice(0,10)};try{localStorage.dealListings=JSON.stringify(U)}catch(e){}
+ $("sale").checked=true;draw()}
+const money=v=>v?"$"+Math.round(v).toLocaleString():"";
+function el(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(parent)parent.appendChild(e);return e}
+STAT.forEach(t=>el("option",t,$("st")));
+function detail(x,tr){
+ if(tr.nextSibling&&tr.nextSibling.className=="detail"){tr.nextSibling.remove();return}
+ const d=el("tr");d.className="detail";const c=el("td",null,d);c.colSpan=8;
+ [["Owner",x.owner],["Mailing address",x.mailing],["Built",x.year_built],["Lot sq ft",x.lot_sf],["Building assessment",money(x.assessed_building)],["Last priced sale",x.last_sale],["Miles from 719",x.miles_from_719]].forEach(([k,v])=>{if(v)el("div",k+": "+v,c)});
+ const l=sale(x);if(l)el("div","For sale: "+[money(l.price),l.days!=null&&l.days!==""?l.days+" days on market":"",l.mls?"MLS "+l.mls:""].filter(Boolean).join(", "),c);
+ const a=el("a","Open in Google Maps",el("div",null,c));a.target="_blank";a.href="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(x.address+", "+x.city+", VA");
+ const k=key(x), rec=()=>T[k]||(T[k]={status:"New",note:""});
+ const vl=el("label",null,el("div",null,c)),vc=el("input",null,vl);vc.type="checkbox";vl.append(" Looks vacant (from a drive-by)");vc.checked=!!T[k]?.vacant;
+ vc.onchange=()=>{rec().vacant=vc.checked;save();tr.children[3].textContent=flags(x).join(", ")};
+ const s=el("select",null,el("div","Status: ",c));STAT.forEach(t=>el("option",t,s));s.value=T[k]?.status||"New";
+ s.onchange=()=>{rec().status=s.value;save();tr.lastChild.textContent=s.value};
+ const t=el("textarea",null,el("div",null,c));t.placeholder="Notes";t.value=T[k]?.note||"";t.oninput=()=>{rec().note=t.value;save()};
+ const m=el("div",null,c);m.className="calc";el("b","Maximum offer: ",m);
+ const f={};[["arv","Resale value after renovation",""],["pct","Percent of resale",70],["rehab","Renovation cost",""]].forEach(([id,l,v])=>{const lab=el("label"," "+l+" ",m);f[id]=el("input",null,lab);f[id].type="number";f[id].value=v});
+ const out=el("b","",m);m.oninput=()=>{out.textContent=f.arv.value&&f.rehab.value?" = "+money(f.arv.value*f.pct.value/100-f.rehab.value):""};
+ tr.after(d);
+}
+function draw(){
+ const q=$("q").value.toUpperCase(), only=$("sale").checked, min=$("min").value, cap=+$("cap").value;
+ const rows=D.filter(x=>{const l=sale(x), price=l?l.price:x.assessed_total;
+  return (!$("city").value||x.city==$("city").value)&&(!$("type").value||x.type==$("type").value)
+  &&(only?!!l:true)&&(min!==""?x.score>=+min:(only||x.top))&&(!cap||price==null||price<=cap)
+  &&(!$("dist").value||(x.miles_from_719!=null&&x.miles_from_719<=+$("dist").value))
+  &&[...document.querySelectorAll(".flag:checked")].every(c=>flags(x).includes(c.value))&&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<7*864e5))
+  &&(!q||(x.address+" "+x.why).toUpperCase().includes(q))&&(!$("st").value||(T[key(x)]?.status||"New")==$("st").value)});
+ const n=U.rows?D.filter(x=>x.city=="Arlington"&&U.rows[hkey(x.address)]).length:0;
+ $("info").textContent=U.rows?`${U.count} listings uploaded ${U.date}, ${n} matched to a house`:"";
+ $("tb").textContent="";$("n").textContent=rows.length+" matches"+(rows.length>300?" (showing the first 300)":"");
+ rows.slice(0,300).forEach(x=>{const tr=el("tr",null,$("tb"));tr.className="row";
+  [x.score,x.address+", "+x.city,x.type,flags(x).join(", "),x.why,money(sale(x)?.price),money(x.assessed_total),T[key(x)]?.status||""].forEach(v=>el("td",v,tr));tr.onclick=()=>detail(x,tr)});
+}
+["sale","new","cap","city","type","min","dist","q","st"].forEach(i=>$(i).oninput=draw);
+$("exp").onclick=()=>{const q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+ const csv=["property,status,note,looks_vacant",...Object.entries(T).map(([k,v])=>[k,v.status,v.note,v.vacant?"yes":""].map(q).join(","))].join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv]));a.download="tracked.csv";a.click()};
+function start(){
+ $("file").onchange=e=>e.target.files[0]?.text().then(load);
+ $("clear").onclick=()=>{U={};delete localStorage.dealListings;$("file").value="";$("sale").checked=D.some(x=>x.sale);draw()};
+ $("sale").checked=!!U.rows||D.some(x=>x.sale);document.querySelectorAll(".flag").forEach(c=>c.onchange=draw);[...new Set(D.map(x=>x.type))].sort().forEach(t=>el("option",t,$("type")));draw()}
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function unlock(e){e.preventDefault();$("msg").textContent="Opening...";
+ try{const j=await (await fetch("data.json",{cache:"no-store"})).json();
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode($("pw").value),"PBKDF2",false,["deriveKey"]);
+  const k=await crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:b64(j.salt),iterations:j.iterations},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const z=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(j.iv)},k,b64(j.data));
+  D=JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  $("lock").hidden=true;start();
+ }catch(err){$("msg").textContent="Wrong password, or the data did not load."}}
+if(D)start();else{$("lock").hidden=false;$("lock").onsubmit=unlock}
+</script>
