@@ -26,6 +26,33 @@ leads = []
 # Unpaid taxes: rows in delinquent.csv, matched by account (Arlington: RPC code) or else by address
 delinquent = list(csv.DictReader(open("delinquent.csv")))
 
+def areas(file, name_field, keep=lambda a: True):
+    out = []
+    for f in load(file):
+        if keep(f["attributes"]):
+            rings = f["geometry"]["rings"]
+            size = abs(sum(a[0] * b[1] - b[0] * a[1] for r in rings for a, b in zip(r, r[1:])))
+            out.append((size, f["attributes"][name_field], rings))
+    return sorted(out)  # smallest first, so an area inside a bigger one wins
+
+def area_of(shapes, lat, lon):
+    if not lat or not lon:
+        return ""
+    for _, name, rings in shapes:
+        inside = False
+        for r in rings:
+            for (x1, y1), (x2, y2) in zip(r, r[1:]):
+                if (y1 > lat) != (y2 > lat) and lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
+                    inside = not inside
+        if inside:
+            return name
+    return ""
+
+ARL_AREAS = areas("arl_areas", "CIVIC")
+ALX_AREAS = areas("alx_areas", "Overlay_Name", lambda a: a["Plan_Type"] == "Small Area Plan")
+ALX_ZIPS = {street_key(f["attributes"]["FULL_ADDS"]): str(f["attributes"]["ZIP"])
+            for f in load("alx_addresses") if f["attributes"]["FULL_ADDS"] and f["attributes"]["ZIP"]}
+
 def add(city, addr, kind, lat, lon, why, warn, account, estate, absentee, **extra):
     hit = next((d for d in delinquent if d["city"] == city and (
         d["account"] == account if d["account"] else street_key(d["address"]) == street_key(addr))), None)
@@ -34,6 +61,9 @@ def add(city, addr, kind, lat, lon, why, warn, account, estate, absentee, **extr
     if hit:
         why = why + [f"Unpaid taxes as of {hit['as_of']}"]
     # one point for every signal; warnings are shown but never change the score
+    extra["zip"] = (extra.get("zip") or ALX_ZIPS.get(street_key(addr), "")).strip()[:5]
+    extra["hood"] = area_of(ARL_AREAS if city == "Arlington" else ALX_AREAS, lat, lon)
+    extra["lat"], extra["lon"] = lat, lon
     leads.append(dict(city=city, address=addr, type=kind, score=len(why), why=why, warn=warn, flags=flags, **extra))
 
 # ---------- Arlington: assessments, sales, permits ----------
@@ -95,7 +125,7 @@ for p in load("Property"):
     elif recent[:4] >= since: warn.append(f"Permit in last 3 years ({recent[:4]})")
     add("Arlington", clean(p["propertyStreetNbrNameText"]), kind,
         float(p["latitudeCrd"] or 0), float(p["longitudeCrd"] or 0), why, warn,
-        account=code, estate=inherited, absentee=absentee,
+        account=code, estate=inherited, absentee=absentee, zip=p["propertyZipCode"], area=p["neighborhoodNbr"],
         year_built=built, lot_sf=p["lotSizeQty"] or None, assessed_total=total, assessed_building=building,
         last_sale=f"{last['saleDate'][:10]} ${last['saleAmt']:,.0f}" if last else "",
         owner="", mailing="" if masked else f"{mail}, {clean(p['ownerCityName'])} {p['ownerStateCode'] or ''} {p['ownerZipCode'] or ''}")
@@ -142,29 +172,54 @@ def house_key(addr):
 listed = {}
 if os.path.exists("listings.json"):
     for l in json.load(open("listings.json")):
-        if not l.get("addressLine2"):
+        # Some Arlington homes come labelled "District of Columbia", so Arlington goes by zip code.
+        # "Alexandria" mailing addresses reach into Fairfax County, so there the county has to match.
+        city = ("Arlington" if str(l.get("zipCode", "")).startswith("222")
+                else "Alexandria" if l.get("county") == "Alexandria City" else None)
+        if city and not l.get("addressLine2"):
             agent = l.get("listingAgent") or {}
-            listed[house_key(l.get("addressLine1"))] = dict(
+            listed[city, house_key(l.get("addressLine1"))] = dict(
                 price=l.get("price"), days=l.get("daysOnMarket"), mls=l.get("mlsNumber"), kind=l.get("listingType"),
+                built=l.get("yearBuilt"), zip=l.get("zipCode"),
                 agent=" ".join(filter(None, [agent.get("name"), agent.get("phone")])))
 for x in leads:
-    x["sale"] = listed.get(house_key(x["address"])) if x["city"] == "Arlington" else None
+    x["sale"] = listed.get((x["city"], house_key(x["address"])))
+    if x["sale"]:
+        x["zip"] = x["zip"] or x["sale"]["zip"] or ""
+        # Alexandria's county records have no year built, so the listing's is used
+        if x["city"] == "Alexandria" and x["sale"]["built"]:
+            x["year_built"] = x["sale"]["built"]
+            if x["year_built"] < 1950:
+                x["why"].append(f"Built {x['year_built']}")
+                x["score"] += 1
     x["top"] = x["score"] >= 3 or bool(set(x["flags"]) - {"Owner elsewhere"})
+import comps
+pools = {"Arlington": comps.arlington(load("Property"), load("SalesHistory"), houses), "Alexandria": comps.alexandria()}
+comps.apply(leads, pools, miles)
+for x in leads:
+    for k in ("lat", "lon", "area"):
+        x.pop(k, None)
+print("comp sales:", {c: len(p) for c, p in pools.items()},
+      "| listed with comps:", sum(bool(x["sale"]) and x["comp_median"] is not None for x in leads),
+      "| below comps:", sum("Below comps" in x["flags"] for x in leads))
 # new construction is not a renovation candidate
 new_build = lambda x: (x["sale"] or {}).get("kind") == "New Construction"
 dropped = sum(map(new_build, leads))
 leads = [x for x in leads if not new_build(x)]
 leads.sort(key=lambda x: (-x["score"], x["address"]))
-# every Arlington house is kept, so that the whole county can be browsed
-keep = [x for x in leads if x["city"] == "Arlington" or x["top"]]
+# every house is kept, so that any listing can be matched and both cities browsed
+keep = leads
+for city in ("Arlington", "Alexandria"):
+    print(city, "for sale and matched:", sum(bool(x["sale"]) for x in keep if x["city"] == city))
 print("new construction dropped:", dropped)
-cols = ["sale", "score", "city", "address", "type", "flags", "why", "warn", "year_built", "lot_sf",
-        "assessed_total", "assessed_building", "last_sale", "owner", "mailing"]
+cols = ["sale", "score", "city", "address", "zip", "hood", "type", "flags", "why", "warn", "year_built", "lot_sf",
+        "comp_median", "below", "comps", "assessed_total", "assessed_building", "last_sale", "owner", "mailing"]
 safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v  # no spreadsheet formulas
 with open("leads.csv", "w", newline="") as f:
     w = csv.writer(f)
     w.writerow(cols)
-    w.writerows([safe("; ".join(x[c]) if c in ("flags", "why", "warn") else (x[c] or {}).get("price") if c == "sale" else x[c]) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
+    w.writerows([safe("; ".join(x[c]) if c in ("flags", "why", "warn") else (x[c] or {}).get("price") if c == "sale"
+                    else "; ".join(f"{s['address']} ${s['price']:,.0f} {s['date']}" for s in x[c]) if c == "comps" else x.get(c)) for c in cols] for x in keep if x["sale"] or (x["top"] and (x["assessed_total"] or 0) <= MAX_PRICE))
 blob = json.dumps(keep).replace("<", "\\u003c")
 json.dump(keep, open("leads.json", "w"))
 from page import render

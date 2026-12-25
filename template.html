@@ -22,14 +22,24 @@ document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia(
 </form>
 
 <main id="app" hidden>
+  <div class="mb-3 inline-flex gap-1 rounded-xl bg-slate-200 p-1 dark:bg-slate-800" role="radiogroup" aria-label="City">
+    <label class="seg"><input type="radio" name="city" value="" class="sr-only" checked>All</label>
+    <label class="seg"><input type="radio" name="city" value="Arlington" class="sr-only">Arlington</label>
+    <label class="seg"><input type="radio" name="city" value="Alexandria" class="sr-only">Alexandria</label>
+  </div>
+  <div class="mb-3 grid grid-cols-2 gap-3">
+    <label class="label">Neighborhood<select id="hood" class="field"></select></label>
+    <label class="label">Zip code<select id="zip" class="field"></select></label>
+  </div>
   <div class="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <label class="label">Max price<input id="cap" type="number" step="50000" value="__CAP__" class="field"></label>
     <label class="label">Days on market, at least<input id="dmin" type="number" min="0" placeholder="any" class="field"></label>
     <label class="label">Days on market, at most<input id="dmax" type="number" min="0" placeholder="any" class="field"></label>
-    <label class="label">Sort by<select id="sort" class="field"><option value="score">Highest score</option><option value="new">Newest listing</option><option value="old">Longest listed</option><option value="price">Lowest price</option></select></label>
+    <label class="label">Sort by<select id="sort" class="field"><option value="score">Highest score</option><option value="new">Newest listing</option><option value="old">Longest listed</option><option value="price">Lowest price</option><option value="below">Furthest below comps</option></select></label>
   </div>
   <div class="mb-3 flex flex-wrap gap-2">
     <label class="chip"><input id="sale" type="checkbox" class="sr-only" checked>For sale</label>
+    <label class="chip"><input type="checkbox" class="flag sr-only" value="Below comps">Below comps</label>
     <label class="chip"><input type="checkbox" class="flag sr-only" value="Owner elsewhere">Owner elsewhere</label>
     <label class="chip"><input type="checkbox" class="flag sr-only" value="Estate">Estate</label>
     <label class="chip"><input type="checkbox" class="flag sr-only" value="Vacant lot">Vacant lot</label>
@@ -39,15 +49,14 @@ document.documentElement.classList.toggle("dark",theme?theme=="dark":matchMedia(
     <label class="chip"><input id="new" type="checkbox" class="sr-only">New this week</label>
   </div>
   <div class="mb-4 flex flex-wrap gap-2">
-    <input id="q" type="search" placeholder="Search street or reason" class="field min-w-48 flex-1">
-    <select id="city" class="field"><option selected>Arlington</option><option>Alexandria</option><option value="">Both cities</option></select>
+    <input id="q" type="search" placeholder="Search street, neighborhood or reason" class="field min-w-48 flex-1">
     <select id="st" class="field"><option value="">Any status</option></select>
     <button id="exp" class="btn" type="button">Export tracked</button>
   </div>
   <p id="n" class="mb-2 text-sm text-slate-500 dark:text-slate-400" role="status"></p>
   <ul id="list" class="space-y-3"></ul>
   <button id="more" class="btn mt-4 w-full" type="button">Show more</button>
-  <p class="mt-6 text-xs text-slate-500">Score is the number of signals found, one point each. It does not measure condition: see the house before making an offer. The price limit uses the asking price, or the county assessment if not listed.</p>
+  <p class="mt-6 text-xs text-slate-500">Score is the number of signals found, one point each. It does not measure condition: see the house before making an offer. Alexandria has less county data (no assessments or sales history), so its homes score lower: compare within one city. The price limit uses the asking price, or the county assessment if not listed.</p>
 </main>
 </div>
 <script>
@@ -70,6 +79,13 @@ function details(x,box){
   const facts=el("dl","grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3",null,box);
   [["Type",x.type],["Built",x.year_built],["Lot sq ft",x.lot_sf],["County assessment",money(x.assessed_total)],["Building only",money(x.assessed_building)],["Last priced sale",x.last_sale],["Owner",x.owner],["Owner mail",x.mailing],["Listing agent",x.sale?.agent],["MLS",x.sale?.mls]].forEach(([k,v])=>{
     if(!v)return;const d=el("div",null,null,facts);el("dt","text-xs text-slate-500",k,d);el("dd","break-words",v,d)});
+  if(x.comps?.length){
+    el("h3","mt-4 text-sm font-semibold","Recent sales nearby"+(x.comp_median?" · median "+money(x.comp_median):""),box);
+    const list=el("ul","mt-1 divide-y divide-slate-200 text-sm dark:divide-slate-800",null,box);
+    x.comps.forEach(c=>{const row=el("li","flex flex-wrap items-baseline justify-between gap-x-3 py-1.5",null,list);
+      const left=el("div",null,null,row);el("span","font-medium",c.address,left);el("span","ml-2 text-xs text-slate-500",[c.where,c.miles+" mi",c.built?"built "+c.built:""].filter(Boolean).join(" · "),left);
+      el("div",null,money(c.price)+" · "+c.date,row)});
+  }else if(x.sale||x.flags.includes("Estate"))el("p","mt-4 text-sm text-slate-500","No comparable sales within half a mile in the last year.",box);
   const where=encodeURIComponent(x.address+", "+x.city+", VA"), links=el("div","mt-3 flex gap-4 text-sm",null,box);
   link("Map","https://www.google.com/maps/search/?api=1&query="+where,links);
   link("Search for photos","https://www.google.com/search?q="+where,links);
@@ -95,31 +111,41 @@ function card(x){
   el("span","text-lg font-semibold leading-none",x.score,score);el("span","text-[10px]",x.score==1?"point":"points",score);
   const body=el("div","min-w-0 flex-1",null,head);
   const top=el("div","flex flex-wrap items-baseline justify-between gap-x-3",null,body);
-  el("span","font-semibold",x.address+(x.city=="Arlington"?"":", "+x.city),top);
+  el("span","font-semibold",x.address,top);
   el("span","font-semibold",x.sale?money(x.sale.price):"Not listed",top);
+  el("div","text-sm text-slate-600 dark:text-slate-300",[x.hood,x.city+" "+x.zip].filter(Boolean).join(" · "),body);
   el("div","text-sm text-slate-500 dark:text-slate-400",[x.type,x.sale&&x.sale.days!=null?x.sale.days+" days on market":"",x.sale&&x.sale.kind!="Standard"?x.sale.kind:""].filter(Boolean).join(" · "),body);
   const tags=el("div","mt-2 flex flex-wrap gap-1",null,body);
+  if(x.below!=null)el("span","rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",Math.round(x.below*100)+"% below comps",tags);
   x.why.forEach(w=>el("span","tag",w,tags));
   x.warn.forEach(w=>el("span","rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-300","⚠ "+w,tags));
   const more=el("div","hidden border-t border-slate-200 p-4 dark:border-slate-800",null,li);
   head.onclick=()=>{if(!more.childElementCount)details(x,more);head.setAttribute("aria-expanded",String(!more.classList.toggle("hidden")))};
   return li;
 }
+const city=()=>document.querySelector("[name=city]:checked").value;
+function options(){
+  for(const [id,field,all] of [["hood","hood","All neighborhoods"],["zip","zip","All zip codes"]]){
+    const values=[...new Set(D.filter(x=>!city()||x.city==city()).map(x=>x[field]).filter(Boolean))].sort();
+    $(id).replaceChildren();el("option",null,all,$(id)).value="";values.forEach(v=>el("option",null,v,$(id)));
+  }
+}
 
 function draw(){
   const q=$("q").value.toUpperCase(), only=$("sale").checked, cap=+$("cap").value, lo=$("dmin").value, hi=$("dmax").value;
   const want=[...document.querySelectorAll(".flag:checked")].map(c=>c.value);
   const rows=D.filter(x=>{const price=x.sale?x.sale.price:x.assessed_total, days=x.sale?.days;
-    return (!$("city").value||x.city==$("city").value)
-    &&(only?!!x.sale:(x.top||!!x.sale||want.length||q))
+    return (!city()||x.city==city())
+    &&(!$("hood").value||x.hood==$("hood").value)&&(!$("zip").value||x.zip==$("zip").value)
+    &&(only?!!x.sale:(x.top||!!x.sale||want.length||q||$("hood").value||$("zip").value))
     &&(!cap||price==null||price<=cap)
     &&(lo===""||(days!=null&&days>=+lo))&&(hi===""||(days!=null&&days<=+hi))
     &&want.every(f=>flags(x).includes(f))
     &&(!$("clean").checked||!x.warn.length)
     &&(!$("new").checked||(x.first_seen&&Date.now()-Date.parse(x.first_seen)<8*864e5))
-    &&(!q||(x.address+" "+x.why.join(" ")).toUpperCase().includes(q))
+    &&(!q||(x.address+" "+x.hood+" "+x.zip+" "+x.why.join(" ")).toUpperCase().includes(q))
     &&(!$("st").value||(T[key(x)]?.status||"New")==$("st").value)});
-  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(a.sale?.days??1e9)-(b.sale?.days??1e9),old:(a,b)=>(b.sale?.days??-1)-(a.sale?.days??-1),price:(a,b)=>(a.sale?.price??a.assessed_total??1e12)-(b.sale?.price??b.assessed_total??1e12)};
+  const by={score:(a,b)=>b.score-a.score,new:(a,b)=>(a.sale?.days??1e9)-(b.sale?.days??1e9),old:(a,b)=>(b.sale?.days??-1)-(a.sale?.days??-1),below:(a,b)=>(b.below??-1)-(a.below??-1),price:(a,b)=>(a.sale?.price??a.assessed_total??1e12)-(b.sale?.price??b.assessed_total??1e12)};
   rows.sort(by[$("sort").value]);
   $("list").replaceChildren(...rows.slice(0,shown).map(card));
   $("n").textContent=rows.length?rows.length.toLocaleString()+" properties":"Nothing matches. Try removing a filter.";
@@ -128,8 +154,9 @@ function draw(){
 
 function start(){
   STAT.forEach(t=>el("option",null,t,$("st")));
-  $("app").hidden=false;
-  ["cap","dmin","dmax","sort","sale","clean","new","q","city","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
+  $("app").hidden=false;options();
+  document.querySelectorAll("[name=city]").forEach(c=>c.onchange=()=>{options();shown=PAGE;draw()});
+  ["cap","dmin","dmax","sort","sale","clean","new","q","hood","zip","st"].forEach(i=>$(i).oninput=()=>{shown=PAGE;draw()});
   document.querySelectorAll(".flag").forEach(c=>c.onchange=()=>{shown=PAGE;draw()});
   $("more").onclick=()=>{shown+=PAGE;draw()};
   $("sale").checked=D.some(x=>x.sale);

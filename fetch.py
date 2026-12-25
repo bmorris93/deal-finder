@@ -40,3 +40,20 @@ while True:
     if not d["features"] or not d.get("exceededTransferLimit"):
         break
 save("alx.json", rows)
+
+# neighborhood boundaries (Arlington civic associations, Alexandria small area plans) and Alexandria zip codes
+def layer(url, name, geometry):
+    rows = []
+    while True:
+        q = dict(where="1=1", outFields="*", returnGeometry=str(geometry).lower(), outSR=4326,
+                 resultOffset=len(rows), resultRecordCount=2000, f="json")
+        d = json.loads(get(url + "/query?" + urllib.parse.urlencode(q)))
+        rows += d["features"]
+        if not d["features"] or not d.get("exceededTransferLimit"):
+            break
+    save(name, rows)
+
+ALEX = "https://services2.arcgis.com/ChYV69FhfjwkvRmy/arcgis/rest/services/"
+layer("https://services1.arcgis.com/JrtUzVcH8S2wnzVH/arcgis/rest/services/Civic_Associations/FeatureServer/0", "arl_areas.json", True)
+layer(ALEX + "CityMasterPlansSmallAreaPlans/FeatureServer/0", "alx_areas.json", True)
+layer(ALEX + "AddressPoints/FeatureServer/0", "alx_addresses.json", False)

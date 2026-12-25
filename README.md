@@ -19,6 +19,14 @@ One point per signal, no weights: land 75%+ of assessed value, built before 1950
 (or no priced sale), passed by will or survivorship, foreclosure/bank/short sale, owner mails elsewhere, owner out of area,
 no permit in 15+ years, unpaid taxes. A permit or sale in the last 3 years shows as a warning and does not change the score.
 
+Neighborhoods are Arlington civic associations and Alexandria small area plans.
+Alexandria has no assessments or sales history, so it scores lower than Arlington; year built comes from the listing when listed.
+
+## Comparable sales
+Up to six sales from the last year, of the same kind of home: same street, then same subdivision, then within 1/4 and 1/2 mile.
+Arlington's come from county records, Alexandria's from RentCast. "Below comps" means the asking price is under their median
+(at least three sales). It does not adjust for size or condition. Comps are shown for listed, estate and unpaid-tax homes.
+
 ## Design
 `template.html` uses Tailwind. `styles.css` is the compiled output; after changing classes, rebuild it:
 `npx @tailwindcss/cli -i tailwind.css -o styles.css --minify` (needs `npm i tailwindcss @tailwindcss/cli`).
